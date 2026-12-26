@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "PayBridge.PaymentApi": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:52787;http://localhost:52794"
+    }
+  }
+}

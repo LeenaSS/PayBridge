@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="Testcontainers.Redis" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\PayBridge.Infrastructure\PayBridge.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.PaymentApi\PayBridge.PaymentApi.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.ProcessingService\PayBridge.ProcessingService.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.WebhookReceiver\PayBridge.WebhookReceiver.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.SettlementService\PayBridge.SettlementService.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

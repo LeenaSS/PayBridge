@@ -1,0 +1,72 @@
+### PayBridge sample requests (VS Code REST Client / Rider / Visual Studio .http)
+@api = http://localhost:5000
+
+### 1. Create a payment (change the Idempotency-Key for each new payment)
+POST {{api}}/api/payments
+Content-Type: application/json
+Idempotency-Key: order-1042-attempt-1
+
+{
+  "merchantId": "merchant_demo",
+  "amount": 49.99,
+  "currency": "USD",
+  "customerReference": "cust_8f2a91",
+  "paymentMethodToken": "tok_visa"
+}
+
+### 2. Replay the same request -> 200 + Idempotent-Replayed: true (same payment id)
+POST {{api}}/api/payments
+Content-Type: application/json
+Idempotency-Key: order-1042-attempt-1
+
+{
+  "merchantId": "merchant_demo",
+  "amount": 49.99,
+  "currency": "USD",
+  "customerReference": "cust_8f2a91",
+  "paymentMethodToken": "tok_visa"
+}
+
+### 3. Same key, different body -> 422
+POST {{api}}/api/payments
+Content-Type: application/json
+Idempotency-Key: order-1042-attempt-1
+
+{
+  "merchantId": "merchant_demo",
+  "amount": 99.99,
+  "currency": "USD",
+  "customerReference": "cust_8f2a91",
+  "paymentMethodToken": "tok_visa"
+}
+
+### 4. Get / history (replace the id)
+@paymentId = 00000000-0000-0000-0000-000000000000
+GET {{api}}/api/payments/{{paymentId}}
+
+###
+GET {{api}}/api/payments/{{paymentId}}/history
+
+### 5. Search with filters + pagination
+GET {{api}}/api/payments?merchantId=merchant_demo&status=Completed&minAmount=10&page=1&pageSize=20&sortBy=amount&sortDirection=desc
+
+### 6. Settlements produced by the settlement consumer
+GET {{api}}/api/settlements?merchantId=merchant_demo
+
+###
+GET {{api}}/api/settlements/summary/merchant_demo
+
+### 7. Kill-switch: pause / resume processing without restarting anything
+PUT {{api}}/api/admin/features/payment-processing
+Content-Type: application/json
+
+{ "enabled": false }
+
+###
+PUT {{api}}/api/admin/features/payment-processing
+Content-Type: application/json
+
+{ "enabled": true }
+
+### 8. Merchant configuration (cached in Redis)
+GET {{api}}/api/merchants/merchant_demo

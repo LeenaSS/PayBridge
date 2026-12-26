@@ -1,0 +1,43 @@
+groups:
+  - name: paybridge-slo
+    rules:
+      - alert: PaymentSuccessRateLow
+        # SLO 2: >= 99% of payments that reach a terminal state succeed (excluding fraud/declines is done by reason label in dashboards).
+        expr: |
+          sum(rate(paybridge_payments_succeeded_total[10m]))
+            / clamp_min(sum(rate(paybridge_payments_succeeded_total[10m])) + sum(rate(paybridge_payments_failed_total{reason="processing_error"}[10m])), 1e-9)
+          < 0.99
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Payment technical success rate below 99%"
+
+      - alert: PaymentApiLatencyHigh
+        # SLO 1: p95 of POST /api/payments < 300 ms.
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="payment-api", http_route="api/payments", http_request_method="POST"}[5m]))) > 0.3
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Payment API p95 latency above 300 ms"
+
+      - alert: CircuitBreakerOpen
+        expr: max by (circuit) (paybridge_circuit_breaker_state) == 1
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "Circuit breaker {{ $labels.circuit }} is open"
+
+      - alert: DeadLetterQueueNotEmpty
+        expr: sum by (queue) (rabbitmq_queue_messages_ready{queue=~".*\\.dlq"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Dead letter queue {{ $labels.queue }} has messages"
+
+      - alert: OutboxBacklog
+        expr: max(paybridge_outbox_pending) > 500
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Outbox backlog above 500 events - events are not reaching RabbitMQ"

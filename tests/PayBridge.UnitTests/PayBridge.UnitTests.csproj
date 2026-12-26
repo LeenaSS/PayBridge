@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\PayBridge.Domain\PayBridge.Domain.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\PayBridge.BuildingBlocks\PayBridge.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\PayBridge.Infrastructure\PayBridge.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.PaymentApi\PayBridge.PaymentApi.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.ProcessingService\PayBridge.ProcessingService.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.FraudService\PayBridge.FraudService.csproj" />
+    <ProjectReference Include="..\..\src\Services\PayBridge.ProviderService\PayBridge.ProviderService.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

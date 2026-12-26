@@ -1,0 +1,228 @@
+name: paybridge
+
+# Shared settings for every .NET service.
+x-dotnet-env: &dotnet-env
+  ASPNETCORE_ENVIRONMENT: Docker
+  ConnectionStrings__PaymentsDb: "Host=postgres;Port=5432;Database=paybridge;Username=paybridge;Password=paybridge;Maximum Pool Size=30"
+  ConnectionStrings__Redis: "redis:6379"
+  RabbitMq__HostName: rabbitmq
+  RabbitMq__UserName: paybridge
+  RabbitMq__Password: paybridge
+  OpenTelemetry__OtlpEndpoint: "http://otel-collector:4317"
+  OpenTelemetry__SamplingRatio: "1.0"
+
+x-dotnet-deps: &dotnet-deps
+  db-migrator:
+    condition: service_completed_successfully
+  postgres:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  otel-collector:
+    condition: service_started
+
+services:
+  # ----------------------------------------------------------------- infrastructure
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: paybridge
+      POSTGRES_PASSWORD: paybridge
+      POSTGRES_DB: paybridge
+    ports: ["5434:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paybridge -d paybridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.0-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: paybridge
+      RABBITMQ_DEFAULT_PASS: paybridge
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+      - "15692:15692"   # Prometheus metrics
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # ----------------------------------------------------------------- observability
+  jaeger:
+    image: jaegertracing/jaeger:2.5.0
+    restart: unless-stopped
+    ports:
+      - "16686:16686"   # Jaeger UI
+
+  # Log storage; queried through Grafana, so it is not published on the host.
+  loki:
+    image: grafana/loki:3.6.24
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    expose: ["3100"]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    # OTLP (4317 gRPC / 4318 HTTP) is only needed inside the compose network, so it is not
+    # published on the host (avoids clashing with a local collector/agent).
+    expose: ["4317", "4318"]
+    ports:
+      - "8889:8889"     # Prometheus exporter
+      - "13133:13133"   # health
+    depends_on: [jaeger, loki]
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [otel-collector]
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/paybridge.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    depends_on: [prometheus, jaeger, loki]
+
+  # ----------------------------------------------------------------- application
+  db-migrator:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Tools/PayBridge.Migrator/PayBridge.Migrator.csproj
+        ASSEMBLY_NAME: PayBridge.Migrator
+    environment:
+      ConnectionStrings__PaymentsDb: "Host=postgres;Port=5432;Database=paybridge;Username=paybridge;Password=paybridge"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  payment-api:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.PaymentApi/PayBridge.PaymentApi.csproj
+        ASSEMBLY_NAME: PayBridge.PaymentApi
+    environment:
+      <<: *dotnet-env
+    ports: ["5000:8080"]
+    depends_on: *dotnet-deps
+    restart: unless-stopped
+
+  processing-service:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.ProcessingService/PayBridge.ProcessingService.csproj
+        ASSEMBLY_NAME: PayBridge.ProcessingService
+    environment:
+      <<: *dotnet-env
+      Processing__FraudServiceUrl: "http://fraud-service:8080"
+      Processing__ProviderBaseUrl: "http://payment-provider:8080/"
+    ports: ["5001:8080"]
+    depends_on:
+      <<: *dotnet-deps
+      fraud-service:
+        condition: service_started
+      payment-provider:
+        condition: service_started
+    restart: unless-stopped
+
+  fraud-service:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.FraudService/PayBridge.FraudService.csproj
+        ASSEMBLY_NAME: PayBridge.FraudService
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      OpenTelemetry__OtlpEndpoint: "http://otel-collector:4317"
+      Fraud__FailureRate: "0.0"
+    ports:
+      - "5002:8081"     # HTTP/1.1 health endpoints
+      - "5012:8080"     # gRPC (h2c) for grpcurl
+    depends_on: [otel-collector]
+    restart: unless-stopped
+
+  payment-provider:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.ProviderService/PayBridge.ProviderService.csproj
+        ASSEMBLY_NAME: PayBridge.ProviderService
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      OpenTelemetry__OtlpEndpoint: "http://otel-collector:4317"
+      Provider__WebhookUrl: "http://webhook-receiver:8080/api/webhooks/provider"
+      Provider__WebhookSecret: "whsec_dev_only_change_me"
+      Provider__DuplicateWebhookRate: "0.2"
+      Provider__FailureRate: "0.0"
+    ports: ["5004:8080"]
+    depends_on: [otel-collector]
+    restart: unless-stopped
+
+  webhook-receiver:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.WebhookReceiver/PayBridge.WebhookReceiver.csproj
+        ASSEMBLY_NAME: PayBridge.WebhookReceiver
+    environment:
+      <<: *dotnet-env
+      Webhook__Secret: "whsec_dev_only_change_me"
+    ports: ["5003:8080"]
+    depends_on: *dotnet-deps
+    restart: unless-stopped
+
+  settlement-service:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: src/Services/PayBridge.SettlementService/PayBridge.SettlementService.csproj
+        ASSEMBLY_NAME: PayBridge.SettlementService
+    environment:
+      <<: *dotnet-env
+    ports: ["5005:8080"]
+    depends_on: *dotnet-deps
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+option csharp_namespace = "PayBridge.Fraud.Grpc";
+
+package paybridge.fraud.v1;
+
+// Fraud Detection Service: evaluates a payment and returns a decision with a risk score.
+service FraudCheck {
+  rpc CheckPayment (FraudCheckRequest) returns (FraudCheckReply);
+}
+
+message FraudCheckRequest {
+  string payment_id = 1;
+  string merchant_id = 2;
+  // Decimal amount encoded as an invariant-culture string to avoid floating point loss.
+  string amount = 3;
+  string currency = 4;
+  // Opaque customer reference (never raw PII such as e-mail or card number).
+  string customer_reference = 5;
+  reserved 6;
+  reserved "country_code";
+  string payment_method_token = 7;
+}
+
+enum FraudDecision {
+  FRAUD_DECISION_UNSPECIFIED = 0;
+  FRAUD_DECISION_APPROVE = 1;
+  FRAUD_DECISION_REVIEW = 2;
+  FRAUD_DECISION_REJECT = 3;
+}
+
+message FraudCheckReply {
+  string payment_id = 1;
+  FraudDecision decision = 2;
+  int32 risk_score = 3;
+  repeated string reasons = 4;
+  string model_version = 5;
+}
